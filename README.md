@@ -124,13 +124,12 @@ Atur format penyimpanan `Maildir`, metode login, dan socket autentikasi untuk Po
 
 ```bash
 cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
-mail_driver = maildir
-mail_path = ~/Maildir
+mail_location = maildir:~/Maildir
 EOF
 
 cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
 auth_mechanisms = plain login
-auth_allow_cleartext = yes
+disable_plaintext_auth = no
 EOF
 
 cp /etc/dovecot/conf.d/10-master.conf /etc/dovecot/conf.d/10-master.conf.bak
