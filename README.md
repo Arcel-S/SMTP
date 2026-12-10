@@ -12,10 +12,15 @@ Panduan universal untuk **Linux**, **WSL (Windows)**, dan **macOS** dengan domai
 ---
 
 ### 1. Login Root & Instal Paket
-Masuk ke mode root, perbarui repositori, lalu instal Postfix, Dovecot, dan `mailutils`:
+Masuk ke mode root terlebih dahulu *(lewati perintah ini jika sudah `#` / di Docker)*:
 
 ```bash
 sudo su
+```
+
+Setelah masuk sebagai root (`#`), perbarui repositori lalu instal Postfix, Dovecot, dan `mailutils`:
+
+```bash
 apt update && apt install -y postfix dovecot-imapd dovecot-pop3d mailutils
 ```
 
@@ -238,8 +243,9 @@ else
   printf "mail_driver = maildir\nmail_path = ~/Maildir\n" >> "$DOVECOT_DIR/conf.d/10-mail.conf"
   printf "auth_mechanisms = plain login\nauth_allow_cleartext = yes\n" >> "$DOVECOT_DIR/conf.d/10-auth.conf"
 fi
+echo "ssl = no" >> "$DOVECOT_DIR/conf.d/10-ssl.conf"
 
-# 4. Buat user 'rosemail' lewat System Settings > Users & Groups, lalu siapkan Maildir
+# 4. Buat user 'rosemail' lewat System Settings > Users & Groups (atau ganti 'rosemail' dengan username macOS Anda)
 sudo mkdir -p /Users/rosemail/Maildir/{cur,new,tmp}
 sudo chown -R rosemail:staff /Users/rosemail/Maildir
 
@@ -247,9 +253,10 @@ sudo chown -R rosemail:staff /Users/rosemail/Maildir
 sudo postfix start || sudo postfix reload
 sudo brew services start dovecot
 
-# 6. Uji kirim email
+# 6. Uji kirim & baca email
 echo "Email uji dari macOS" | mail -s "Uji Berhasil" rosemail@labifitera
 sleep 2
 sudo ls -la /Users/rosemail/Maildir/new/
+sudo cat /Users/rosemail/Maildir/new/*
 ```
 > Catatan: pada macOS native, file sertifikat `/etc/ssl/private/ssl-cert-snakeoil.key` tidak tersedia secara bawaan, dan lokasi config Dovecot berada di `$(brew --prefix)/etc/dovecot` (bukan `/etc/dovecot`). Untuk kesesuaian penuh dengan modul praktikum Ubuntu, tetap disarankan memakai **Docker Ubuntu** pada catatan di bagian atas.
