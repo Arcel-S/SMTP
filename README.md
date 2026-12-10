@@ -1,6 +1,7 @@
 # Panduan Setup Mail Server (Postfix + Dovecot)
 
 Panduan universal untuk **Linux**, **WSL (Windows)**, dan **macOS** dengan domain lokal `labifitera`.
+Semua langkah — mulai dari instalasi, konfigurasi, pengiriman, hingga **membaca isi email yang masuk** — cukup dijalankan berurutan di **1 terminal saja**.
 
 > **Pengguna macOS (Disarankan):**
 > macOS tidak memakai `apt`, `systemctl`, maupun `adduser`. Cara paling mudah agar semua langkah di bawah berjalan 100% sama adalah memakai container Ubuntu lewat Docker:
@@ -208,8 +209,8 @@ doveconf -n
 
 ---
 
-### 8. Pengujian Mail Server
-Kirim email uji dari user utama perangkat ke `rosemail@labifitera` dan baca hasilnya:
+### 8. Pengujian Kirim & Baca Email
+Langkah ini langsung menguji **pengiriman email** ke `rosemail@labifitera` sekaligus **membaca isi email yang masuk** di folder `Maildir/new/` (tetap di terminal yang sama):
 
 ```bash
 SENDER="${SUDO_USER:-$(id -nu 1000 2>/dev/null || echo root)}"
@@ -218,6 +219,10 @@ sleep 2
 ls -la /home/rosemail/Maildir/new/
 cat /home/rosemail/Maildir/new/*
 ```
+
+> - `ls -la .../new/` memastikan file email masuk sudah terbentuk di `Maildir`.
+> - `cat .../new/*` menampilkan header lengkap dan isi pesan (`Email uji dari praktikum mail server`).
+> - *(Opsional)* Jika ingin memantau log pengiriman secara live di terminal ke-2: `tail -f /var/log/mail.log`.
 
 ---
 
