@@ -176,7 +176,7 @@ EOF
 Buat user baru `rosemail` beserta folder penyimpanan emailnya:
 
 ```bash
-id rosemail &>/dev/null || adduser rosemail
+id rosemail >/dev/null 2>&1 || adduser rosemail
 mkdir -p /home/rosemail/Maildir/{cur,new,tmp}
 chown -R rosemail:rosemail /home/rosemail/Maildir
 ```
@@ -223,6 +223,7 @@ macOS sudah memiliki `postfix` dan `mail` bawaan, sedangkan Dovecot diinstal lew
 # 1. Instal Dovecot & siapkan konfigurasi
 brew install dovecot
 DOVECOT_DIR="$(brew --prefix)/etc/dovecot"
+[ -d "$DOVECOT_DIR/conf.d" ] || cp -r "$(brew --prefix)/opt/dovecot/share/doc/dovecot/example-config/"* "$DOVECOT_DIR/"
 
 # 2. Daftarkan domain lokal
 grep -qE '(^|[[:space:]])labifitera([[:space:]]|$)' /etc/hosts || echo "127.0.0.1   labifitera" | sudo tee -a /etc/hosts
@@ -230,8 +231,13 @@ grep -qE '(^|[[:space:]])labifitera([[:space:]]|$)' /etc/hosts || echo "127.0.0.
 # 3. Konfigurasi Postfix & Dovecot macOS
 sudo postconf -e "myhostname = labifitera" "mydomain = labifitera" "myorigin = \$mydomain" \
   "mydestination = \$myhostname, localhost.\$mydomain, localhost, \$mydomain" "home_mailbox = Maildir/"
-echo "mail_location = maildir:~/Maildir" >> "$DOVECOT_DIR/conf.d/10-mail.conf"
-printf "auth_mechanisms = plain login\ndisable_plaintext_auth = no\n" >> "$DOVECOT_DIR/conf.d/10-auth.conf"
+if dovecot --version | grep -qE '^2\.[0-3]\.'; then
+  echo "mail_location = maildir:~/Maildir" >> "$DOVECOT_DIR/conf.d/10-mail.conf"
+  printf "auth_mechanisms = plain login\ndisable_plaintext_auth = no\n" >> "$DOVECOT_DIR/conf.d/10-auth.conf"
+else
+  printf "mail_driver = maildir\nmail_path = ~/Maildir\n" >> "$DOVECOT_DIR/conf.d/10-mail.conf"
+  printf "auth_mechanisms = plain login\nauth_allow_cleartext = yes\n" >> "$DOVECOT_DIR/conf.d/10-auth.conf"
+fi
 
 # 4. Buat user 'rosemail' lewat System Settings > Users & Groups, lalu siapkan Maildir
 sudo mkdir -p /Users/rosemail/Maildir/{cur,new,tmp}
