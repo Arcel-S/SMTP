@@ -1,27 +1,40 @@
-#!/bin/bash
-# ==============================================================================
-# Setup Mail Server (Postfix + Dovecot + Maildir) - Domain: labifitera
-# Cara pakai:
-#   chmod +x setup-mail.sh && sudo ./setup-mail.sh
-# ==============================================================================
-set -e
+# Panduan Setup Mail Server (Postfix + Dovecot)
 
-if [ "$(id -u)" -ne 0 ]; then
-  echo "Error: jalankan sebagai root (sudo ./setup-mail.sh)"
-  exit 1
-fi
+Domain lokal: `labifitera`
 
-echo "=== [1/8] Update & Instalasi Paket (Postfix, Dovecot, Mailutils) ==="
-# Otomatis isi dialog Postfix: Internet Site & System mail name = labifitera
-printf "postfix postfix/mailname string labifitera\npostfix postfix/main_mailer_type select Internet Site\n" | debconf-set-selections
-DEBIAN_FRONTEND=noninteractive apt update
-DEBIAN_FRONTEND=noninteractive apt install -y postfix dovecot-imapd dovecot-pop3d mailutils
+---
 
-echo "=== [2/8] Daftarkan Domain Lokal di /etc/hosts ==="
-grep -qE '(^|[[:space:]])labifitera([[:space:]]|$)' /etc/hosts || echo "127.0.0.1   labifitera" >> /etc/hosts
+### 1. Login Root & Instal Paket
+Masuk ke mode root, perbarui repositori, lalu instal Postfix, Dovecot, dan `mailutils`:
 
-echo "=== [3/8] Konfigurasi Utama Postfix (/etc/postfix/main.cf) ==="
-[ -f /etc/postfix/main.cf.bak ] || cp /etc/postfix/main.cf /etc/postfix/main.cf.bak
+```bash
+sudo su
+apt update
+apt install postfix dovecot-imapd dovecot-pop3d mailutils -y
+```
+
+> Saat layar biru **Postfix Configuration** muncul:
+> - **General type of mail configuration:** pilih `Internet Site`
+> - **System mail name:** hapus nama bawaan, ketik `labifitera`
+
+---
+
+### 2. Daftarkan Domain Lokal di `/etc/hosts`
+Petakan IP lokal `127.0.0.1` ke domain `labifitera`:
+
+```bash
+cat << 'EOF' >> /etc/hosts
+127.0.0.1   labifitera
+EOF
+```
+
+---
+
+### 3. Konfigurasi Utama Postfix (`/etc/postfix/main.cf`)
+Cadangkan file bawaan lalu isi konfigurasi utama Postfix:
+
+```bash
+cp /etc/postfix/main.cf /etc/postfix/main.cf.bak
 cat << 'EOF' > /etc/postfix/main.cf
 compatibility_level = 3.9
 myorigin = $mydomain
@@ -60,9 +73,15 @@ smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_una
 inet_interfaces = all
 append_dot_mydomain = no
 EOF
+```
 
-echo "=== [4/8] Aktifkan Port Submission 587 (/etc/postfix/master.cf) ==="
-[ -f /etc/postfix/master.cf.bak ] || cp /etc/postfix/master.cf /etc/postfix/master.cf.bak
+---
+
+### 4. Aktifkan Port Submission 587 (`/etc/postfix/master.cf`)
+Cadangkan file bawaan lalu aktifkan layanan `submission` (port 587) dengan TLS dan SASL:
+
+```bash
+cp /etc/postfix/master.cf /etc/postfix/master.cf.bak
 cat << 'EOF' > /etc/postfix/master.cf
 smtp      inet  n       -       y       -       -       smtpd
 submission inet n       -       y       -       -       smtpd
@@ -96,19 +115,25 @@ anvil     unix  -       -       y       -       1       anvil
 scache    unix  -       -       y       -       1       scache
 postlog   unix-dgram n  -       n       -       1       postlogd
 EOF
+```
 
-echo "=== [5/8] Konfigurasi Dovecot (Maildir, Auth, Socket) ==="
-grep -q 'mail_driver = maildir' /etc/dovecot/conf.d/10-mail.conf || cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
+---
+
+### 5. Konfigurasi Dovecot (`10-mail.conf`, `10-auth.conf`, `10-master.conf`)
+Atur format penyimpanan `Maildir`, metode login, dan socket autentikasi untuk Postfix:
+
+```bash
+cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
 mail_driver = maildir
 mail_path = ~/Maildir
 EOF
 
-grep -q 'auth_mechanisms = plain login' /etc/dovecot/conf.d/10-auth.conf || cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
+cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
 auth_mechanisms = plain login
 auth_allow_cleartext = yes
 EOF
 
-[ -f /etc/dovecot/conf.d/10-master.conf.bak ] || cp /etc/dovecot/conf.d/10-master.conf /etc/dovecot/conf.d/10-master.conf.bak
+cp /etc/dovecot/conf.d/10-master.conf /etc/dovecot/conf.d/10-master.conf.bak
 cat << 'EOF' > /etc/dovecot/conf.d/10-master.conf
 service imap-login {
   inet_listener imap {
@@ -130,22 +155,39 @@ service auth {
   }
 }
 EOF
+```
 
-echo "=== [6/8] Buat User Mail (rosemail) & Direktori Maildir ==="
-id rosemail &>/dev/null || adduser rosemail
+---
+
+### 6. Buat User Mail & Direktori `Maildir`
+Buat user baru `rosemail` beserta folder penyimpanan emailnya:
+
+```bash
+adduser rosemail
 mkdir -p /home/rosemail/Maildir/{cur,new,tmp}
 chown -R rosemail:rosemail /home/rosemail/Maildir
+```
 
-echo "=== [7/8] Restart, Enable & Cek Validitas Layanan ==="
+---
+
+### 7. Restart, Enable & Cek Validitas Layanan
+Jalankan ulang Postfix dan Dovecot lalu pastikan konfigurasi valid tanpa error:
+
+```bash
 systemctl restart postfix dovecot
 systemctl enable postfix dovecot
 systemctl status postfix dovecot --no-pager
 postfix check
 doveconf -n
+```
 
-echo "=== [8/8] Uji Kirim & Baca Email ke rosemail@labifitera ==="
-SENDER="${SUDO_USER:-arcel}"
-su - "$SENDER" -c 'echo "Email uji dari praktikum mail server" | mail -s "Uji Berhasil" rosemail@labifitera'
-sleep 2
+---
+
+### 8. Pengujian Mail Server
+Kirim email uji dari akun non-root (`arcel`) ke `rosemail@labifitera` dan cek isi kotak masuk:
+
+```bash
+su - arcel -c 'echo "Email uji dari praktikum mail server" | mail -s "Uji Berhasil" rosemail@labifitera'
 ls -la /home/rosemail/Maildir/new/
 cat /home/rosemail/Maildir/new/*
+```
