@@ -1,6 +1,13 @@
 # Panduan Setup Mail Server (Postfix + Dovecot)
 
-Domain lokal: `labifitera`
+Panduan universal untuk **Linux**, **WSL (Windows)**, dan **macOS** dengan domain lokal `labifitera`.
+
+> **Pengguna macOS (Disarankan):**
+> macOS tidak memakai `apt`, `systemctl`, maupun `adduser`. Cara paling mudah agar semua langkah di bawah berjalan 100% sama adalah memakai container Ubuntu lewat Docker:
+> ```bash
+> docker run -it --hostname labifitera --name mailserver ubuntu:22.04 bash
+> ```
+> *(Di dalam container Anda sudah langsung `root`, jadi lewati `sudo su` di Langkah 1. Jika ingin instal langsung di macOS tanpa Docker, lihat [Lampiran Native macOS](#lampiran-native-macos-tanpa-docker) di bawah.)*
 
 ---
 
@@ -9,8 +16,7 @@ Masuk ke mode root, perbarui repositori, lalu instal Postfix, Dovecot, dan `mail
 
 ```bash
 sudo su
-apt update
-apt install postfix dovecot-imapd dovecot-pop3d mailutils -y
+apt update && apt install -y postfix dovecot-imapd dovecot-pop3d mailutils
 ```
 
 > Saat layar biru **Postfix Configuration** muncul:
@@ -23,9 +29,7 @@ apt install postfix dovecot-imapd dovecot-pop3d mailutils -y
 Petakan IP lokal `127.0.0.1` ke domain `labifitera`:
 
 ```bash
-cat << 'EOF' >> /etc/hosts
-127.0.0.1   labifitera
-EOF
+grep -qE '(^|[[:space:]])labifitera([[:space:]]|$)' /etc/hosts || echo "127.0.0.1   labifitera" >> /etc/hosts
 ```
 
 ---
@@ -34,7 +38,7 @@ EOF
 Cadangkan file bawaan lalu isi konfigurasi utama Postfix:
 
 ```bash
-cp /etc/postfix/main.cf /etc/postfix/main.cf.bak
+[ -f /etc/postfix/main.cf.bak ] || cp /etc/postfix/main.cf /etc/postfix/main.cf.bak
 cat << 'EOF' > /etc/postfix/main.cf
 compatibility_level = 3.9
 myorigin = $mydomain
@@ -81,7 +85,7 @@ EOF
 Cadangkan file bawaan lalu aktifkan layanan `submission` (port 587) dengan TLS dan SASL:
 
 ```bash
-cp /etc/postfix/master.cf /etc/postfix/master.cf.bak
+[ -f /etc/postfix/master.cf.bak ] || cp /etc/postfix/master.cf /etc/postfix/master.cf.bak
 cat << 'EOF' > /etc/postfix/master.cf
 smtp      inet  n       -       y       -       -       smtpd
 submission inet n       -       y       -       -       smtpd
@@ -119,20 +123,30 @@ EOF
 
 ---
 
-### 5. Konfigurasi Dovecot (`10-mail.conf`, `10-auth.conf`, `10-master.conf`)
-Atur format penyimpanan `Maildir`, metode login, dan socket autentikasi untuk Postfix:
+### 5. Konfigurasi Dovecot (Otomatis Dovecot 2.3 & 2.4)
+Otomatis menyesuaikan sintaks Dovecot 2.3 (Ubuntu 22.04) maupun Dovecot 2.4 (Ubuntu 24.10+), serta membuka port IMAP 143, POP3 110, dan socket auth Postfix:
 
 ```bash
-cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
+if dovecot --version | grep -qE '^2\.[0-3]\.'; then
+  cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
 mail_location = maildir:~/Maildir
 EOF
-
-cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
+  cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
 auth_mechanisms = plain login
 disable_plaintext_auth = no
 EOF
+else
+  cat << 'EOF' >> /etc/dovecot/conf.d/10-mail.conf
+mail_driver = maildir
+mail_path = ~/Maildir
+EOF
+  cat << 'EOF' >> /etc/dovecot/conf.d/10-auth.conf
+auth_mechanisms = plain login
+auth_allow_cleartext = yes
+EOF
+fi
 
-cp /etc/dovecot/conf.d/10-master.conf /etc/dovecot/conf.d/10-master.conf.bak
+[ -f /etc/dovecot/conf.d/10-master.conf.bak ] || cp /etc/dovecot/conf.d/10-master.conf /etc/dovecot/conf.d/10-master.conf.bak
 cat << 'EOF' > /etc/dovecot/conf.d/10-master.conf
 service imap-login {
   inet_listener imap {
@@ -162,20 +176,27 @@ EOF
 Buat user baru `rosemail` beserta folder penyimpanan emailnya:
 
 ```bash
-adduser rosemail
+id rosemail &>/dev/null || adduser rosemail
 mkdir -p /home/rosemail/Maildir/{cur,new,tmp}
 chown -R rosemail:rosemail /home/rosemail/Maildir
 ```
 
 ---
 
-### 7. Restart, Enable & Cek Validitas Layanan
-Jalankan ulang Postfix dan Dovecot lalu pastikan konfigurasi valid tanpa error:
+### 7. Restart, Enable & Cek Layanan
+Otomatis memakai `systemctl` (Linux/WSL systemd) atau `service` (WSL tanpa systemd/Docker):
 
 ```bash
-systemctl restart postfix dovecot
-systemctl enable postfix dovecot
-systemctl status postfix dovecot --no-pager
+if [ -d /run/systemd/system ]; then
+  systemctl restart postfix dovecot
+  systemctl enable postfix dovecot
+  systemctl status postfix dovecot --no-pager
+else
+  service postfix restart
+  service dovecot restart
+  service postfix status
+  service dovecot status
+fi
 postfix check
 doveconf -n
 ```
@@ -183,10 +204,46 @@ doveconf -n
 ---
 
 ### 8. Pengujian Mail Server
-Kirim email uji dari akun non-root (`arcel`) ke `rosemail@labifitera` dan cek isi kotak masuk:
+Kirim email uji dari user utama perangkat ke `rosemail@labifitera` dan baca hasilnya:
 
 ```bash
-su - arcel -c 'echo "Email uji dari praktikum mail server" | mail -s "Uji Berhasil" rosemail@labifitera'
+SENDER="${SUDO_USER:-$(id -nu 1000 2>/dev/null || echo root)}"
+su - "$SENDER" -c 'echo "Email uji dari praktikum mail server" | mail -s "Uji Berhasil" rosemail@labifitera'
+sleep 2
 ls -la /home/rosemail/Maildir/new/
 cat /home/rosemail/Maildir/new/*
 ```
+
+---
+
+### Lampiran: Native macOS (Tanpa Docker)
+macOS sudah memiliki `postfix` dan `mail` bawaan, sedangkan Dovecot diinstal lewat [Homebrew](https://brew.sh):
+
+```bash
+# 1. Instal Dovecot & siapkan konfigurasi
+brew install dovecot
+DOVECOT_DIR="$(brew --prefix)/etc/dovecot"
+
+# 2. Daftarkan domain lokal
+grep -qE '(^|[[:space:]])labifitera([[:space:]]|$)' /etc/hosts || echo "127.0.0.1   labifitera" | sudo tee -a /etc/hosts
+
+# 3. Konfigurasi Postfix & Dovecot macOS
+sudo postconf -e "myhostname = labifitera" "mydomain = labifitera" "myorigin = \$mydomain" \
+  "mydestination = \$myhostname, localhost.\$mydomain, localhost, \$mydomain" "home_mailbox = Maildir/"
+echo "mail_location = maildir:~/Maildir" >> "$DOVECOT_DIR/conf.d/10-mail.conf"
+printf "auth_mechanisms = plain login\ndisable_plaintext_auth = no\n" >> "$DOVECOT_DIR/conf.d/10-auth.conf"
+
+# 4. Buat user 'rosemail' lewat System Settings > Users & Groups, lalu siapkan Maildir
+sudo mkdir -p /Users/rosemail/Maildir/{cur,new,tmp}
+sudo chown -R rosemail:staff /Users/rosemail/Maildir
+
+# 5. Jalankan Postfix & Dovecot
+sudo postfix start || sudo postfix reload
+sudo brew services start dovecot
+
+# 6. Uji kirim email
+echo "Email uji dari macOS" | mail -s "Uji Berhasil" rosemail@labifitera
+sleep 2
+sudo ls -la /Users/rosemail/Maildir/new/
+```
+> Catatan: pada macOS native, file sertifikat `/etc/ssl/private/ssl-cert-snakeoil.key` tidak tersedia secara bawaan, dan lokasi config Dovecot berada di `$(brew --prefix)/etc/dovecot` (bukan `/etc/dovecot`). Untuk kesesuaian penuh dengan modul praktikum Ubuntu, tetap disarankan memakai **Docker Ubuntu** pada catatan di bagian atas.
